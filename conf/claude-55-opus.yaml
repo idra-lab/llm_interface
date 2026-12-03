@@ -1,0 +1,6 @@
+LLM_VERSION : "claude-opus-5-5"
+API_KEY_NAME : "ANTHROPIC_API_KEY"
+BASE_URL : "None"
+
+LLM_CONFIG:
+  max_tokens: 16384

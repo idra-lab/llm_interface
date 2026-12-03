@@ -1,7 +1,9 @@
-"""Anthropic backend."""
+ """Anthropic backend."""
 
+import base64
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from anthropic import Anthropic, AnthropicFoundry
 
@@ -199,6 +201,71 @@ class LLMAnthropic(BaseLLM):
             "type": "image",
             "source": {"type": "base64", "media_type": mime_type, "data": encoded},
         }
+
+    @staticmethod
+    def document_part(pdf: Union[str, Path, bytes]) -> Dict[str, Any]:
+        """Encode a PDF as an Anthropic base64 document block.
+
+        Claude reads both the text and the visual content of every page, so scanned PDFs,
+        tables and charts work too. Nothing is uploaded beforehand.
+
+        Parameters
+        ----------
+        pdf : Union[str, Path, bytes]
+            The path of a PDF file, or its raw bytes.
+
+        Returns
+        -------
+        Dict[str, Any]
+            A ``document`` content block carrying the base64 payload.
+
+        Raises
+        ------
+        ValueError
+            If the data is not a PDF.
+        """
+        data = pdf if isinstance(pdf, bytes) else Path(pdf).expanduser().read_bytes()
+        if not data.startswith(b"%PDF"):
+            raise ValueError("The file is not a PDF.")
+
+        return {
+            "type": "document",
+            "source": {
+                "type": "base64",
+                "media_type": "application/pdf",
+                "data": base64.standard_b64encode(data).decode("ascii"),
+            },
+        }
+
+    def query_pdf(
+        self, question: str, pdfs: List[Union[str, Path, bytes]]
+    ) -> Tuple[bool, str]:
+        """Ask a question about one or more PDFs.
+
+        Parameters
+        ----------
+        question : str
+            What to ask about the documents.
+        pdfs : List[Union[str, Path, bytes]]
+            PDF file paths or raw PDF bytes.
+
+        Returns
+        -------
+        Tuple[bool, str]
+            ``(True, answer)`` on success, ``(False, error message)`` on failure, like
+            :meth:`query`.
+        """
+        try:
+            content = [self.document_part(pdf) for pdf in pdfs]
+            content.append({"type": "text", "text": question})
+            messages = [{"role": "user", "content": content}]
+
+            response = self._send(self.connect(), messages)
+            self.last_usage = self._extract_usage(response)
+            return True, self._extract_text(response)
+        except Exception as exc:  # Same contract as query(): report, do not raise.
+            logger.error("PDF request failed: %s", exc)
+            return False, str(exc)
 
 
 LLM = LLMAnthropic
